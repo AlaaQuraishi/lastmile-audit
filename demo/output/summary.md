@@ -9,11 +9,11 @@ Verify: **26 fixed**, 10 still open, 0 new.
 Regression tests written by the agent: tests 21, pass 21, fail 0.
 
 What remains open after the code fix, and why:
-- `LM-SEC-003` critical at `git-history:5d00ba6:.env`: Stripe live secret/restricted key. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
-- `LM-SEC-010` critical at `git-history:5d00ba6:.env`: Supabase service_role key (bypasses Row Level Security). owner must revoke/rotate: a deleted secret stays valid and stays in git history.
-- `LM-SEC-001` critical at `git-history:5d00ba6:server/key.pem`: Private key committed. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
-- `LM-SEC-005` critical at `git-history:5d00ba6:src/config.js`: Anthropic API key. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
-- `LM-SEC-004` high at `git-history:2b26729:.env`: Stripe test secret key. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
+- `LM-SEC-003` critical at `git-history:<commit>:.env`: Stripe live secret/restricted key. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
+- `LM-SEC-010` critical at `git-history:<commit>:.env`: Supabase service_role key (bypasses Row Level Security). owner must revoke/rotate: a deleted secret stays valid and stays in git history.
+- `LM-SEC-001` critical at `git-history:<commit>:server/key.pem`: Private key committed. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
+- `LM-SEC-005` critical at `git-history:<commit>:src/config.js`: Anthropic API key. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
+- `LM-SEC-004` high at `git-history:<commit>:.env`: Stripe test secret key. owner must revoke/rotate: a deleted secret stays valid and stays in git history.
 - `LM-FB-008` medium at `firestore.rules`: Public read rule: confirm the data is meant to be public. documented, not fixed in this run (medium/low).
 - `LM-INJ-005` medium at `server/app.js`: Server fetches a URL supplied by the user (SSRF). documented, not fixed in this run (medium/low).
 - `LM-INJ-002` medium at `src/components/Chat.jsx`: Raw HTML injection sink. documented, not fixed in this run (medium/low).

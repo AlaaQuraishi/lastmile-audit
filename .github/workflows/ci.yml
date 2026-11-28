@@ -24,6 +24,9 @@ jobs:
         with: { python-version: "${{ matrix.python }}" }
       - run: git config --global user.email ci@example.invalid && git config --global user.name ci
       - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: matrix.os == 'ubuntu-latest'
+        with: { node-version: "22" }
       - name: Before/after demo (applies the agent's fix patch, runs its tests)
         if: matrix.os == 'ubuntu-latest'
         run: python demo/run_demo.py && git diff --exit-code -- demo/output

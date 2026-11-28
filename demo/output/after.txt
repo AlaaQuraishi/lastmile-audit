@@ -1,16 +1,16 @@
-LastMile Audit 0.2.0 — shop @ f0a2c5d
+LastMile Audit 0.2.0 — shop @ <commit>
 Stack: javascript, express, react | modules: access-control, secrets-supply-chain, input-data, business-logic, ai-agent, firebase, supabase
 Scanner gate: BLOCKED  (critical 4, high 1, medium 4, low 1, info 0, suppressed 0)
 
-  F001 CRITICAL LM-SEC-003  git-history:5d00ba6:.env
+  F001 CRITICAL LM-SEC-003  git-history:<commit>:.env
        Stripe live secret/restricted key [confirmed]
-  F002 CRITICAL LM-SEC-010  git-history:5d00ba6:.env
+  F002 CRITICAL LM-SEC-010  git-history:<commit>:.env
        Supabase service_role key (bypasses Row Level Security) [confirmed]
-  F003 CRITICAL LM-SEC-001  git-history:5d00ba6:server/key.pem
+  F003 CRITICAL LM-SEC-001  git-history:<commit>:server/key.pem
        Private key committed [confirmed]
-  F004 CRITICAL LM-SEC-005  git-history:5d00ba6:src/config.js
+  F004 CRITICAL LM-SEC-005  git-history:<commit>:src/config.js
        Anthropic API key [confirmed]
-  F005 HIGH     LM-SEC-004  git-history:2b26729:.env
+  F005 HIGH     LM-SEC-004  git-history:<commit>:.env
        Stripe test secret key [confirmed]
   F006 MEDIUM   LM-FB-008   firestore.rules:30
        Public read rule: confirm the data is meant to be public [suspected]

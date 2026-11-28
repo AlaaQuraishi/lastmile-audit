@@ -14,6 +14,7 @@ Usage: python3 demo/run_demo.py
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,10 @@ def fake_jwt(role):
 def scanner(cwd, cmd, out_dir):
     p = subprocess.run([sys.executable, str(SCANNER), cmd, ".", "--out", str(out_dir), "--builtin-only", "--fail-on", "none"],
                        cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return p.stdout.replace(str(out_dir), "<out>")
+    out = p.stdout.replace(str(out_dir), "<out>")
+    # commit IDs depend on git version/environment; normalize them so the output is portable
+    out = re.sub(r"(git-history:)[0-9a-f]{7,40}(:)", r"\1<commit>\2", out)
+    return re.sub(r"( @ )[0-9a-f]{7,40}\b", r"\1<commit>", out)
 
 
 def main():
@@ -72,7 +76,7 @@ def main():
     (app / ".env").unlink()  # the owner moves real values to a secret manager and rotates them
     sh(app, "git", "add", "-A")
     sh(app, "git", "commit", "-qm", "security fixes (from Claude Code + lastmile-audit fix mode)")
-    tests = subprocess.run(["node", "--test", *sorted(str(p) for p in (app / "tests").glob("*.test.js"))],
+    tests = subprocess.run(["node", "--test", "--test-reporter=tap", *sorted(str(p) for p in (app / "tests").glob("*.test.js"))],
                            cwd=app, capture_output=True, text=True) if shutil.which("node") else None
     after = scanner(app, "verify", out_dir)
     v = json.loads((out_dir / "findings.json").read_text(encoding="utf-8"))
@@ -103,7 +107,8 @@ def main():
     for f in ver["still_open"]:
         why = ("owner must revoke/rotate: a deleted secret stays valid and stays in git history"
                if f["module"] == "secrets" else "documented, not fixed in this run (medium/low)")
-        md.append(f"- `{f['rule']}` {f['severity']} at `{f['file']}`: {f['title']}. {why}.")
+        loc = re.sub(r"(git-history:)[0-9a-f]{7,40}(:)", r"\1<commit>\2", f["file"])
+        md.append(f"- `{f['rule']}` {f['severity']} at `{loc}`: {f['title']}. {why}.")
     md += ["", "Reproduce: `python3 demo/run_demo.py`. Full outputs: `before.txt`, `after.txt`."]
     (OUT / "summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print("\n".join(md))

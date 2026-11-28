@@ -1,4 +1,4 @@
-LastMile Audit 0.2.0 — shop @ 5d00ba6
+LastMile Audit 0.2.0 — shop @ <commit>
 Stack: javascript, express, react | modules: access-control, secrets-supply-chain, input-data, business-logic, ai-agent, firebase, supabase
 Scanner gate: BLOCKED  (critical 6, high 22, medium 6, low 1, info 1, suppressed 0)
 
@@ -50,7 +50,7 @@ Scanner gate: BLOCKED  (critical 6, high 22, medium 6, low 1, info 1, suppressed
        Dynamic code / shell execution [suspected]
   F024 HIGH     LM-SEC-014  .env:1
        .env file committed or not ignored [likely]
-  F025 HIGH     LM-SEC-004  git-history:2b26729:.env
+  F025 HIGH     LM-SEC-004  git-history:<commit>:.env
        Stripe test secret key [confirmed]
   F026 HIGH     LM-SEC-012  src/components/Chat.jsx:3
        Secret exposed to the browser through a public env prefix [likely]
