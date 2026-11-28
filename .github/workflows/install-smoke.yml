@@ -1,0 +1,62 @@
+name: install-smoke
+# Installs LastMile from the PUBLIC repository, exactly as a user would. Manual trigger only.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Tag or branch to install", default: "v0.2.0" }
+permissions: { contents: read }
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    env: { REF: "${{ inputs.ref }}" }
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "22" }
+      - name: curl | bash from raw.githubusercontent.com
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/AlaaQuraishi/lastmile-audit/$REF/install.sh" | bash -s -- --ref "$REF"
+          test -f ~/.claude/skills/lastmile-audit/SKILL.md
+          test -f ~/.agents/skills/lastmile-audit/SKILL.md
+          python3 ~/.agents/skills/lastmile-audit/scripts/lastmile.py --version
+          rm -rf ~/.claude/skills ~/.agents/skills
+      - name: npx skills (pinned skills@1.8.1) lists the skill
+        run: npx -y skills@1.8.1 add "AlaaQuraishi/lastmile-audit" --list
+      - name: npx skills installs globally for Claude Code and Codex
+        run: |
+          npx -y skills@1.8.1 add "AlaaQuraishi/lastmile-audit" -g -a claude-code codex -y
+          ls -la ~/.claude/skills ~/.agents/skills || true
+          test -f ~/.claude/skills/lastmile-audit/SKILL.md
+          test -f ~/.agents/skills/lastmile-audit/scripts/lastmile.py
+          python3 ~/.claude/skills/lastmile-audit/scripts/lastmile.py --version
+      - name: Claude Code plugin marketplace (CLI, no login needed for install)
+        run: |
+          npm install -g @anthropic-ai/claude-code@2
+          claude plugin marketplace add AlaaQuraishi/lastmile-audit
+          claude plugin install lastmile-audit@lastmile
+          claude plugin list | tee /dev/stderr | grep -q "lastmile-audit@lastmile"
+
+  windows:
+    runs-on: windows-latest
+    env: { REF: "${{ inputs.ref }}" }
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "22" }
+      - name: irm | scriptblock from raw.githubusercontent.com
+        shell: pwsh
+        run: |
+          & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/AlaaQuraishi/lastmile-audit/$env:REF/install.ps1"))) -Ref $env:REF
+          if (-not (Test-Path "$HOME/.claude/skills/lastmile-audit/SKILL.md")) { throw 'claude install missing' }
+          if (-not (Test-Path "$HOME/.agents/skills/lastmile-audit/SKILL.md")) { throw 'agents install missing' }
+          python "$HOME/.agents/skills/lastmile-audit/scripts/lastmile.py" --version
+          Remove-Item -Recurse -Force "$HOME/.claude/skills", "$HOME/.agents/skills"
+      - name: npx skills (pinned) installs for Claude Code and Codex
+        shell: pwsh
+        run: |
+          npx -y skills@1.8.1 add "AlaaQuraishi/lastmile-audit" -g -a claude-code codex -y
+          if (-not (Test-Path "$HOME/.claude/skills/lastmile-audit/SKILL.md")) { throw 'claude skill missing' }
+          if (-not (Test-Path "$HOME/.agents/skills/lastmile-audit/scripts/lastmile.py")) { throw 'codex skill missing' }
+          python "$HOME/.claude/skills/lastmile-audit/scripts/lastmile.py" --version
