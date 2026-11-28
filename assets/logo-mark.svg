@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LastMile Audit">
+  <defs>
+    <linearGradient id="lm-g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7FD9FF"/><stop offset="1" stop-color="#1E9BD7"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#080B10"/>
+  <!-- road: the last mile, converging into the gate -->
+  <path d="M176 512 L238 352 L274 352 L336 512 Z" fill="#253D50"/>
+  <rect x="250" y="466" width="12" height="34" rx="4" fill="#7FD9FF" opacity=".9"/>
+  <rect x="251.5" y="414" width="9" height="24" rx="3" fill="#7FD9FF" opacity=".65"/>
+  <rect x="252.5" y="378" width="7" height="14" rx="2.5" fill="#7FD9FF" opacity=".4"/>
+  <!-- the gate: shield + check -->
+  <path d="M256 64 L392 116 V214 C392 296 334 348 256 374 C178 348 120 296 120 214 V116 Z" fill="url(#lm-g)"/>
+  <path d="M196 214 L240 258 L320 172" fill="none" stroke="#080B10" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

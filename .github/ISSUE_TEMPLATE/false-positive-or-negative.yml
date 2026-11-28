@@ -1,0 +1,21 @@
+name: False positive / missed issue
+description: A rule flagged safe code, or missed a real issue
+labels: [rules]
+body:
+  - type: markdown
+    attributes:
+      value: "⚠️ Use **synthetic** values only. Never paste real secrets. Security vulnerabilities in LastMile itself go to the Security tab, not here."
+  - type: dropdown
+    id: kind
+    attributes: { label: Kind, options: [False positive, False negative (missed issue)] }
+    validations: { required: true }
+  - type: input
+    id: rule
+    attributes: { label: Rule ID (if any), placeholder: LM-BIZ-001 }
+  - type: textarea
+    id: snippet
+    attributes: { label: Minimal synthetic snippet and file path, render: text }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: "Version (`lastmile.py --version`) and OS" }

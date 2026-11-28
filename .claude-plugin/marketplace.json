@@ -1,0 +1,17 @@
+{
+  "name": "lastmile",
+  "owner": { "name": "Alaa Quraishi", "url": "https://github.com/AlaaQuraishi" },
+  "metadata": { "description": "LastMile Audit: security before you ship.", "version": "0.2.0" },
+  "plugins": [
+    {
+      "name": "lastmile-audit",
+      "source": "./",
+      "description": "Security before you ship. The final pre-release security gate for AI-built apps: scan, prove, fix and verify.",
+      "version": "0.2.0",
+      "author": { "name": "Alaa Quraishi" },
+      "license": "MIT",
+      "category": "security",
+      "homepage": "https://github.com/AlaaQuraishi/lastmile-audit"
+    }
+  ]
+}

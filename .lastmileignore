@@ -1,0 +1,2 @@
+# Intentionally vulnerable benchmark apps. They are scanned by tests/, not by the self-audit.
+fixtures/vuln-shop

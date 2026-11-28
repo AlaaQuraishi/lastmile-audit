@@ -1,0 +1,82 @@
+LastMile Audit 0.2.0 — shop @ 5d00ba6
+Stack: javascript, express, react | modules: access-control, secrets-supply-chain, input-data, business-logic, ai-agent, firebase, supabase
+Scanner gate: BLOCKED  (critical 6, high 22, medium 6, low 1, info 1, suppressed 0)
+
+  F001 CRITICAL LM-FB-007   database.rules.json:1
+       Realtime Database rules open to everyone [suspected]
+  F002 CRITICAL LM-FB-001   firestore.rules:11
+       Security Rules let anyone write [suspected]
+  F003 CRITICAL LM-SEC-003  .env:1
+       Stripe live secret/restricted key [confirmed]
+  F004 CRITICAL LM-SEC-010  .env:2
+       Supabase service_role key (bypasses Row Level Security) [confirmed]
+  F005 CRITICAL LM-SEC-001  server/key.pem:1
+       Private key committed [confirmed]
+  F006 CRITICAL LM-SEC-005  src/config.js:1
+       Anthropic API key [confirmed]
+  F007 HIGH     LM-AC-007   server/index.js:9
+       CORS allows any origin together with credentials [suspected]
+  F008 HIGH     LM-AC-005   server/index.js:13
+       JWT decoded without verification [suspected]
+  F009 HIGH     LM-AC-001   server/index.js:31
+       Mass assignment: whole request body written to the database [suspected]
+  F010 HIGH     LM-AC-002   server/index.js:36
+       Role/permission field taken from the client request [suspected]
+  F011 HIGH     LM-AC-003   src/components/Chat.jsx:6
+       Authorization decided from client-side storage [suspected]
+  F012 HIGH     LM-AI-001   src/components/Chat.jsx:3
+       LLM SDK explicitly allowed in the browser [confirmed]
+  F013 HIGH     LM-AI-002   src/components/Chat.jsx:8
+       LLM provider API called directly from client code [likely]
+  F014 HIGH     LM-BIZ-001  server/index.js:18
+       Price/amount taken from the client request [suspected]
+  F015 HIGH     LM-BIZ-002  server/index.js:25
+       Payment/plan/credit state taken from the client [suspected]
+  F016 HIGH     LM-BIZ-003  server/index.js:40
+       Stripe webhook without signature verification [likely]
+  F017 HIGH     LM-FB-002   firestore.rules:5
+       Test-mode Security Rules with an expiry date [suspected]
+  F018 HIGH     LM-FB-003   firestore.rules:8
+       Any signed-in user can modify [suspected]
+  F019 HIGH     LM-FB-004   firestore.rules:13
+       Catch-all match grants access to every document [suspected]
+  F020 HIGH     LM-FB-005   functions/index.js:5
+       Callable Cloud Function without an auth check [suspected]
+  F021 HIGH     LM-INJ-001  server/index.js:47
+       SQL built from strings / template literals [suspected]
+  F022 HIGH     LM-INJ-004  server/index.js:52
+       NoSQL query built directly from the request [suspected]
+  F023 HIGH     LM-INJ-003  server/index.js:61
+       Dynamic code / shell execution [suspected]
+  F024 HIGH     LM-SEC-014  .env:1
+       .env file committed or not ignored [likely]
+  F025 HIGH     LM-SEC-004  git-history:2b26729:.env
+       Stripe test secret key [confirmed]
+  F026 HIGH     LM-SEC-012  src/components/Chat.jsx:3
+       Secret exposed to the browser through a public env prefix [likely]
+  F027 HIGH     LM-SB-001   supabase/migrations/001_init.sql:1
+       Table without Row Level Security (readable/writable with the public anon key) [likely]
+  F028 HIGH     LM-SB-002   supabase/migrations/001_init.sql:5
+       RLS policy lets anyone UPDATE every row (USING/WITH CHECK true) [likely]
+  F029 MEDIUM   LM-AI-003   src/components/Chat.jsx:8
+       User input interpolated into a system prompt [suspected]
+  F030 MEDIUM   LM-AI-004   (project)
+       AI features without any visible rate limiting or quota (denial-of-wallet) [suspected]
+  F031 MEDIUM   LM-FB-008   firestore.rules:14
+       Public read rule: confirm the data is meant to be public [suspected]
+  F032 MEDIUM   LM-INJ-005  server/index.js:56
+       Server fetches a URL supplied by the user (SSRF) [suspected]
+  F033 MEDIUM   LM-INJ-002  src/components/Chat.jsx:10
+       Raw HTML injection sink [suspected]
+  F034 MEDIUM   LM-SB-003   supabase/migrations/001_init.sql:4
+       Public read policy (SELECT USING true): confirm the table holds only public data [suspected]
+  F035 LOW      LM-SUP-001  package.json
+       No lockfile: dependency versions are not pinned [confirmed]
+  F036 INFO     LM-QA-001   (project)
+       No automated tests found: fixes cannot be regression-checked [confirmed]
+
+Checks:
+  builtin-rules        SCAN_OK
+  builtin-git-history  SCAN_OK
+
+Reports: <out>/findings.json , <out>/findings.sarif

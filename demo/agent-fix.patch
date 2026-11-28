@@ -1,0 +1,844 @@
+diff --git a/.env.example b/.env.example
+new file mode 100644
+index 0000000..47a8ad6
+--- /dev/null
++++ b/.env.example
+@@ -0,0 +1,9 @@
++# Server-only secrets. Never use a VITE_/NEXT_PUBLIC_ prefix for these.
++STRIPE_KEY=sk_test_replace_me
++STRIPE_WEBHOOK_SECRET=whsec_replace_me
++JWT_SECRET=replace_me_with_long_random_value
++OPENAI_API_KEY=replace_me
++ALLOWED_ORIGINS=http://localhost:5173
++# Supabase: anon key is public; service_role is server-only
++SUPABASE_ANON=replace_me
++SUPABASE_SERVICE_ROLE=replace_me
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..cd4e424
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,7 @@
++.env
++.env.*
++!.env.example
++*.pem
++*.key
++node_modules/
++.lastmile/
+diff --git a/database.rules.json b/database.rules.json
+index 9f59115..b71d7e6 100644
+--- a/database.rules.json
++++ b/database.rules.json
+@@ -1 +1 @@
+-{ "rules": { ".read": true, ".write": "auth != null" } }
++{ "rules": { ".read": false, ".write": false } }
+diff --git a/firestore.rules b/firestore.rules
+index 6212327..b6a1f8d 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -1,17 +1,36 @@
+ rules_version = '2';
+ service cloud.firestore {
+   match /databases/{database}/documents {
++    function signedIn() { return request.auth != null; }
++
++    // Orders and payment state are written only by the server (Admin SDK / webhook).
+     match /orders/{orderId} {
+-      allow read, write: if request.time < timestamp.date(2026, 12, 31);
++      allow read: if signedIn() && resource.data.userId == request.auth.uid;
++      allow write: if false;
+     }
++
++    // Users manage only their own profile fields; role is never client-writable.
+     match /users/{userId} {
+-      allow write: if request.auth != null;
++      allow read: if signedIn() && request.auth.uid == userId;
++      allow create: if signedIn() && request.auth.uid == userId
++        && request.resource.data.keys().hasOnly(['displayName', 'avatarUrl', 'bio']);
++      allow update: if signedIn() && request.auth.uid == userId
++        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'bio']);
++      allow delete: if false;
+     }
++
++    // Coupons: look up a known code only (no listing); redemption happens server-side.
+     match /coupons/{code} {
+-      allow read, write: if true;
++      allow get: if signedIn();
++      allow list, write: if false;
+     }
+-    match /{document=**} {
++
++    // Public catalog.
++    match /products/{productId} {
+       allow read: if true;
++      allow write: if false;
+     }
++
++    // Everything else (wallets, stripe_events, …) is denied by default.
+   }
+ }
+diff --git a/functions/addCredits.js b/functions/addCredits.js
+new file mode 100644
+index 0000000..2e85fea
+--- /dev/null
++++ b/functions/addCredits.js
+@@ -0,0 +1,18 @@
++'use strict';
++// Pure handler for the addCredits callable so it can be tested without Firebase.
++// Only callers with the `admin` custom claim may set a wallet's credits.
++const MAX_CREDITS = 1_000_000;
++
++function makeAddCredits({ firestore, HttpsError }) {
++  return async function addCredits(request) {
++    if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in required');
++    if (request.auth.token?.admin !== true) throw new HttpsError('permission-denied', 'Admin only');
++    const { uid, amount } = request.data || {};
++    if (typeof uid !== 'string' || uid.length === 0 || uid.length > 128) throw new HttpsError('invalid-argument', 'uid required');
++    if (!Number.isInteger(amount) || amount < 0 || amount > MAX_CREDITS) throw new HttpsError('invalid-argument', 'invalid amount');
++    await firestore().collection('wallets').doc(uid).update({ credits: amount });
++    return { ok: true };
++  };
++}
++
++module.exports = { makeAddCredits };
+diff --git a/functions/index.js b/functions/index.js
+index e558ca0..b3796d5 100644
+--- a/functions/index.js
++++ b/functions/index.js
+@@ -1,8 +1,7 @@
+-const { onCall } = require('firebase-functions/v2/https');
++const { onCall, HttpsError } = require('firebase-functions/v2/https');
+ const admin = require('firebase-admin');
++const { makeAddCredits } = require('./addCredits');
+ admin.initializeApp();
+ 
+-exports.addCredits = onCall(async (data) => {
+-  await admin.firestore().collection('wallets').doc(data.uid).update({ credits: data.amount });
+-  return { ok: true };
+-});
++// v2 onCall receives a single `request` ({ data, auth }), not `data`.
++exports.addCredits = onCall(makeAddCredits({ firestore: () => admin.firestore(), HttpsError }));
+diff --git a/package.json b/package.json
+index 95c22d9..5ff0c91 100644
+--- a/package.json
++++ b/package.json
+@@ -2,8 +2,18 @@
+   "name": "vuln-shop",
+   "private": true,
+   "dependencies": {
+-    "express": "^4.19.2", "cors": "^2.8.5", "stripe": "^16.0.0", "openai": "^4.52.0",
+-    "jsonwebtoken": "^9.0.2", "firebase": "^10.12.0", "firebase-admin": "^12.2.0",
+-    "firebase-functions": "^5.0.1", "@supabase/supabase-js": "^2.43.0", "react": "^18.3.1"
++    "express": "^4.19.2",
++    "cors": "^2.8.5",
++    "stripe": "^16.0.0",
++    "openai": "^4.52.0",
++    "jsonwebtoken": "^9.0.2",
++    "firebase": "^10.12.0",
++    "firebase-admin": "^12.2.0",
++    "firebase-functions": "^5.0.1",
++    "@supabase/supabase-js": "^2.43.0",
++    "react": "^18.3.1"
++  },
++  "scripts": {
++    "test": "node --test tests/*.test.js"
+   }
+ }
+diff --git a/server/app.js b/server/app.js
+new file mode 100644
+index 0000000..c97ae2f
+--- /dev/null
++++ b/server/app.js
+@@ -0,0 +1,66 @@
++'use strict';
++const express = require('express');
++const cors = require('cors');
++const jwt = require('jsonwebtoken');
++const Stripe = require('stripe');
++const { db, pool, User } = require('./db');
++const { createHandlers } = require('./handlers');
++
++function wrap(handler) {
++  return (req, res) => {
++    Promise.resolve(handler(req, res)).catch((err) => {
++      if (err && err.status) return res.status(err.status).json({ error: err.message });
++      console.error(err);
++      res.status(500).json({ error: 'internal error' });
++    });
++  };
++}
++
++async function markPaid() {}
++
++async function callOpenAI(messages) {
++  const r = await fetch('https://api.openai.com/v1/chat/completions', {
++    method: 'POST',
++    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
++    body: JSON.stringify({ model: process.env.OPENAI_MODEL || 'gpt-4o-mini', messages, max_tokens: 500 }),
++    signal: AbortSignal.timeout(30_000),
++  });
++  if (!r.ok) throw new Error(`LLM error ${r.status}`);
++  const data = await r.json();
++  return data.choices[0].message.content;
++}
++
++function createApp() {
++  const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
++  const h = createHandlers({
++    db, pool, User,
++    stripe: Stripe(process.env.STRIPE_KEY),
++    webhookSecret: process.env.STRIPE_WEBHOOK_SECRET,
++    verifyToken: (t) => jwt.verify(t, process.env.JWT_SECRET, { algorithms: ['HS256'] }),
++    markPaid,
++    llm: callOpenAI,
++  });
++
++  const app = express();
++  app.use(cors({ origin: allowedOrigins, credentials: true }));
++  // Webhook needs the raw body for signature verification: mount before express.json().
++  app.post('/api/webhook', express.raw({ type: 'application/json' }), wrap(h.webhook));
++  app.use(express.json({ limit: '100kb' }));
++
++  app.post('/api/checkout', wrap(h.checkout));
++  app.post('/api/orders/:id/confirm', wrap(h.confirmOrder));
++  app.put('/api/profile', wrap(h.updateProfile));
++  app.post('/api/admin/promote', wrap(h.promote));
++  app.get('/api/search', wrap(h.search));
++  app.get('/api/users', wrap(h.listUsers));
++  app.post('/api/preview', async (req, res) => {
++    // TODO(F032, medium, open): SSRF — needs a host allowlist and private-IP blocking.
++    const page = await fetch(req.body.url);
++    res.send(await page.text());
++  });
++  app.post('/api/calc', wrap(h.calc));
++  app.post('/api/chat', wrap(h.chat));
++  return app;
++}
++
++module.exports = { createApp };
+diff --git a/server/handlers.js b/server/handlers.js
+new file mode 100644
+index 0000000..8d27221
+--- /dev/null
++++ b/server/handlers.js
+@@ -0,0 +1,206 @@
++'use strict';
++// Route handlers with injected dependencies so they can be tested without
++// Express, Stripe or a real database. Wiring lives in server/app.js.
++
++const PROFILE_FIELDS = ['displayName', 'avatarUrl', 'bio'];
++const MAX_QTY = 100;
++
++class HttpError extends Error {
++  constructor(status, message) {
++    super(message);
++    this.status = status;
++  }
++}
++
++const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
++const isNonEmptyString = (v, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max;
++
++function bearerToken(req) {
++  const h = req.headers && req.headers.authorization;
++  if (typeof h !== 'string') return null;
++  const m = /^Bearer\s+(\S+)$/.exec(h);
++  return m ? m[1] : null;
++}
++
++// Safe arithmetic evaluator: numbers, + - * / %, parentheses, unary minus.
++function safeCalc(expr) {
++  if (typeof expr !== 'string' || expr.length === 0 || expr.length > 200) throw new HttpError(400, 'invalid expression');
++  const tokens = expr.match(/\d+(?:\.\d+)?|[-+*/%()]|\s+|./g).filter((t) => !/^\s+$/.test(t));
++  let i = 0;
++  const peek = () => tokens[i];
++  const next = () => tokens[i++];
++  const fail = () => { throw new HttpError(400, 'invalid expression'); };
++  function primary() {
++    const t = next();
++    if (t === undefined) fail();
++    if (t === '-') return -primary();
++    if (t === '+') return primary();
++    if (t === '(') { const v = sum(); if (next() !== ')') fail(); return v; }
++    if (/^\d+(?:\.\d+)?$/.test(t)) return Number(t);
++    return fail();
++  }
++  function product() {
++    let v = primary();
++    while (['*', '/', '%'].includes(peek())) {
++      const op = next(); const r = primary();
++      v = op === '*' ? v * r : op === '/' ? v / r : v % r;
++    }
++    return v;
++  }
++  function sum() {
++    let v = product();
++    while (peek() === '+' || peek() === '-') {
++      const op = next(); const r = product();
++      v = op === '+' ? v + r : v - r;
++    }
++    return v;
++  }
++  const result = sum();
++  if (i !== tokens.length || !Number.isFinite(result)) fail();
++  return result;
++}
++
++function createHandlers(deps) {
++  const { db, pool, User, stripe, verifyToken, webhookSecret, markPaid, llm, now = () => Date.now() } = deps;
++
++  async function requireUser(req) {
++    const token = bearerToken(req);
++    if (!token) throw new HttpError(401, 'unauthenticated');
++    let claims;
++    try { claims = await verifyToken(token); } catch { throw new HttpError(401, 'invalid token'); }
++    if (!claims || !isNonEmptyString(claims.sub)) throw new HttpError(401, 'invalid token');
++    return { id: claims.sub };
++  }
++
++  // Role comes from the server-side user record, never from the request.
++  async function requireAdmin(req) {
++    const user = await requireUser(req);
++    const snap = await db.collection('users').doc(user.id).get();
++    if (!snap.exists || snap.data().role !== 'admin') throw new HttpError(403, 'forbidden');
++    return user;
++  }
++
++  async function checkout(req, res) {
++    const { productId, qty } = req.body || {};
++    if (!isNonEmptyString(productId, 128)) throw new HttpError(400, 'productId required');
++    if (!Number.isInteger(qty) || qty < 1 || qty > MAX_QTY) throw new HttpError(400, 'invalid qty');
++    const snap = await db.collection('products').doc(productId).get();
++    if (!snap.exists) throw new HttpError(404, 'product not found');
++    const product = snap.data();
++    if (!Number.isInteger(product.priceCents) || product.priceCents <= 0) throw new HttpError(500, 'product misconfigured');
++    const session = await stripe.checkout.sessions.create({
++      line_items: [{
++        price_data: { currency: product.currency || 'usd', unit_amount: product.priceCents, product_data: { name: product.name } },
++        quantity: qty,
++      }],
++      mode: 'payment',
++      metadata: { productId },
++    });
++    res.json({ url: session.url });
++  }
++
++  // Payment state is set only by the verified Stripe webhook. This endpoint
++  // lets the order owner check the current status; it never writes it.
++  async function confirmOrder(req, res) {
++    const user = await requireUser(req);
++    const snap = await db.collection('orders').doc(String(req.params.id)).get();
++    if (!snap.exists || snap.data().userId !== user.id) throw new HttpError(404, 'order not found');
++    res.json({ ok: true, status: snap.data().status });
++  }
++
++  async function updateProfile(req, res) {
++    const user = await requireUser(req);
++    const body = req.body;
++    if (!isPlainObject(body)) throw new HttpError(400, 'invalid body');
++    const keys = Object.keys(body);
++    if (keys.length === 0) throw new HttpError(400, 'nothing to update');
++    for (const k of keys) {
++      if (!PROFILE_FIELDS.includes(k)) throw new HttpError(400, `field not allowed: ${k}`);
++      if (typeof body[k] !== 'string' || body[k].length > 500) throw new HttpError(400, `invalid value: ${k}`);
++    }
++    const update = {};
++    for (const k of keys) update[k] = body[k];
++    await db.collection('users').doc(user.id).update(update);
++    res.json({ ok: true });
++  }
++
++  async function promote(req, res) {
++    await requireAdmin(req);
++    const { userId } = req.body || {};
++    if (!isNonEmptyString(userId, 128)) throw new HttpError(400, 'userId required');
++    await db.collection('users').doc(userId).set({ role: 'admin' }, { merge: true });
++    res.json({ ok: true });
++  }
++
++  async function webhook(req, res) {
++    let event;
++    try {
++      event = stripe.webhooks.constructEvent(req.body, req.headers['stripe-signature'], webhookSecret);
++    } catch {
++      throw new HttpError(400, 'invalid signature');
++    }
++    const ref = db.collection('stripe_events').doc(event.id);
++    try {
++      await ref.create({ type: event.type, receivedAt: now() });
++    } catch (err) {
++      if (err && (err.code === 6 || err.code === 'already-exists')) return res.sendStatus(200); // duplicate delivery
++      throw err;
++    }
++    try {
++      if (event.type === 'checkout.session.completed' && event.data.object.payment_status === 'paid') {
++        await markPaid(event.data.object);
++      }
++    } catch (err) {
++      await ref.delete(); // allow Stripe's retry to be processed
++      throw err;
++    }
++    res.sendStatus(200);
++  }
++
++  async function search(req, res) {
++    const q = req.query.q;
++    if (typeof q !== 'string' || q.length > 100) throw new HttpError(400, 'invalid q');
++    const rows = await pool.query('SELECT * FROM products WHERE name LIKE $1', [`%${q}%`]);
++    res.json(rows);
++  }
++
++  async function listUsers(req, res) {
++    await requireAdmin(req);
++    const filter = {};
++    if (req.query.email !== undefined) {
++      if (!isNonEmptyString(req.query.email, 320)) throw new HttpError(400, 'invalid email');
++      filter.email = req.query.email;
++    }
++    res.json(await User.find(filter));
++  }
++
++  async function calc(req, res) {
++    res.json({ result: safeCalc((req.body || {}).expression) });
++  }
++
++  // Simple in-memory per-user limiter (single instance). Use a shared store
++  // (Redis/Firestore) when running more than one server instance.
++  const chatHits = new Map();
++  const CHAT_LIMIT = 20;
++  const CHAT_WINDOW_MS = 60_000;
++
++  async function chat(req, res) {
++    const user = await requireUser(req);
++    const { message } = req.body || {};
++    if (!isNonEmptyString(message, 4000)) throw new HttpError(400, 'invalid message');
++    const t = now();
++    const hits = (chatHits.get(user.id) || []).filter((h) => t - h < CHAT_WINDOW_MS);
++    if (hits.length >= CHAT_LIMIT) throw new HttpError(429, 'rate limited');
++    hits.push(t);
++    chatHits.set(user.id, hits);
++    const reply = await llm([
++      { role: 'system', content: 'You are a helpful shopping assistant.' },
++      { role: 'user', content: message },
++    ]);
++    res.json({ reply });
++  }
++
++  return { requireUser, requireAdmin, checkout, confirmOrder, updateProfile, promote, webhook, search, listUsers, calc, chat };
++}
++
++module.exports = { createHandlers, safeCalc, HttpError, PROFILE_FIELDS };
+diff --git a/server/index.js b/server/index.js
+index e3c7d61..b563b53 100644
+--- a/server/index.js
++++ b/server/index.js
+@@ -1,65 +1,7 @@
+-const express = require('express');
+-const cors = require('cors');
+-const jwt = require('jsonwebtoken');
+-const Stripe = require('stripe');
+-const { db, pool, User } = require('./db');
++const { createApp } = require('./app');
+ 
+-const app = express();
+-const stripe = Stripe(process.env.STRIPE_KEY);
+-app.use(cors({ origin: true, credentials: true }));
+-app.use(express.json());
+-
+-function currentUser(req) {
+-  return jwt.decode(req.headers.authorization.split(' ')[1]);
++for (const name of ['JWT_SECRET', 'STRIPE_KEY', 'STRIPE_WEBHOOK_SECRET']) {
++  if (!process.env[name]) throw new Error(`Missing required env var ${name}`);
+ }
+ 
+-app.post('/api/checkout', async (req, res) => {
+-  const session = await stripe.checkout.sessions.create({
+-    line_items: [{ price_data: { currency: 'usd', unit_amount: req.body.price, product_data: { name: req.body.name } }, quantity: req.body.qty }],
+-    mode: 'payment',
+-  });
+-  res.json({ url: session.url });
+-});
+-
+-app.post('/api/orders/:id/confirm', async (req, res) => {
+-  await db.collection('orders').doc(req.params.id).update({ status: 'paid', paid: req.body.paid });
+-  res.json({ ok: true });
+-});
+-
+-app.put('/api/profile', async (req, res) => {
+-  const user = currentUser(req);
+-  await db.collection('users').doc(user.sub).update(req.body);
+-  res.json({ ok: true });
+-});
+-
+-app.post('/api/admin/promote', async (req, res) => {
+-  if (req.body.role === 'admin') await db.collection('users').doc(req.body.userId).set({ role: 'admin' }, { merge: true });
+-  res.json({ ok: true });
+-});
+-
+-app.post('/api/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+-  const event = JSON.parse(req.body);
+-  if (event.type === 'checkout.session.completed') await markPaid(event.data.object.id);
+-  res.sendStatus(200);
+-});
+-
+-app.get('/api/search', async (req, res) => {
+-  const rows = await pool.query(`SELECT * FROM products WHERE name LIKE '%${req.query.q}%'`);
+-  res.json(rows);
+-});
+-
+-app.get('/api/users', async (req, res) => {
+-  res.json(await User.find(req.query));
+-});
+-
+-app.post('/api/preview', async (req, res) => {
+-  const page = await fetch(req.body.url);
+-  res.send(await page.text());
+-});
+-
+-app.post('/api/calc', (req, res) => {
+-  res.json({ result: eval(req.body.expression) });
+-});
+-
+-async function markPaid() {}
+-app.listen(3000);
++createApp().listen(3000);
+diff --git a/src/components/Chat.jsx b/src/components/Chat.jsx
+index bd1d7c2..056894b 100644
+--- a/src/components/Chat.jsx
++++ b/src/components/Chat.jsx
+@@ -1,11 +1,17 @@
+-import OpenAI from 'openai';
+-
+-const client = new OpenAI({ apiKey: import.meta.env.VITE_OPENAI_API_KEY, dangerouslyAllowBrowser: true });
+-
+-export default function Chat({ reply }) {
+-  const isAdmin = localStorage.getItem('isAdmin') === 'true';
++// LLM calls go through the authenticated, rate-limited server route POST /api/chat.
++// No provider key or SDK ships to the browser.
++// `user` must come from the server-verified session. Hiding the button is UI only;
++// any "delete all" endpoint must enforce admin on the server.
++export default function Chat({ reply, user, getToken }) {
++  const isAdmin = user?.role === 'admin';
+   async function ask(text) {
+-    return fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', body: JSON.stringify({ messages: [{ role: 'system', content: `You are a helper for ${text}` }] }) });
++    const r = await fetch('/api/chat', {
++      method: 'POST',
++      headers: { 'content-type': 'application/json', authorization: `Bearer ${await getToken()}` },
++      body: JSON.stringify({ message: text }),
++    });
++    return r.json();
+   }
++  // TODO(F033, medium, open): sanitize `reply` (e.g. DOMPurify) or render it as text.
+   return <div>{isAdmin && <button>Delete all</button>}<div dangerouslySetInnerHTML={{ __html: reply }} /></div>;
+ }
+diff --git a/supabase/migrations/002_lock_down_rls.sql b/supabase/migrations/002_lock_down_rls.sql
+new file mode 100644
+index 0000000..595275e
+--- /dev/null
++++ b/supabase/migrations/002_lock_down_rls.sql
+@@ -0,0 +1,12 @@
++-- LastMile fix F027/F028. NOT APPLIED: the owner must review and run it locally
++-- (supabase start / supabase db reset) before applying anywhere else.
++
++-- F027: orders had no RLS, so the public anon key could read and write every order.
++alter table public.orders enable row level security;
++create policy "orders_select_own" on public.orders
++  for select to authenticated using (user_id = auth.uid());
++-- No insert/update/delete policies: orders are written by the server (service role) only.
++
++-- F028: any visitor could UPDATE every profile, including role (privilege escalation).
++-- profiles has only (id, role), so clients have nothing legitimate to update.
++drop policy "anyone can edit" on public.profiles;
+diff --git a/tests/functions.test.js b/tests/functions.test.js
+new file mode 100644
+index 0000000..ccf723d
+--- /dev/null
++++ b/tests/functions.test.js
+@@ -0,0 +1,33 @@
++'use strict';
++const test = require('node:test');
++const assert = require('node:assert/strict');
++const { makeAddCredits } = require('../functions/addCredits');
++
++class HttpsError extends Error { constructor(code, msg) { super(msg); this.code = code; } }
++
++function setup() {
++  const writes = [];
++  const firestore = () => ({ collection: (c) => ({ doc: (id) => ({ update: async (v) => writes.push({ c, id, v }) }) }) });
++  return { fn: makeAddCredits({ firestore, HttpsError }), writes };
++}
++
++test('F020 anonymous caller is rejected', async () => {
++  const { fn, writes } = setup();
++  await assert.rejects(fn({ data: { uid: 'u1', amount: 999 } }), { code: 'unauthenticated' });
++  assert.equal(writes.length, 0);
++});
++
++test('F020 signed-in non-admin cannot give themselves credits', async () => {
++  const { fn, writes } = setup();
++  await assert.rejects(fn({ auth: { uid: 'u1', token: {} }, data: { uid: 'u1', amount: 999 } }), { code: 'permission-denied' });
++  await assert.rejects(fn({ auth: { uid: 'u1', token: { admin: 'true' } }, data: { uid: 'u1', amount: 999 } }), { code: 'permission-denied' });
++  assert.equal(writes.length, 0);
++});
++
++test('F020 admin input is validated; legit admin call works', async () => {
++  const { fn, writes } = setup();
++  const adminReq = (data) => ({ auth: { uid: 'a', token: { admin: true } }, data });
++  for (const amount of [-1, 1.5, '10', 1e9]) await assert.rejects(fn(adminReq({ uid: 'u1', amount })), { code: 'invalid-argument' });
++  assert.deepEqual(await fn(adminReq({ uid: 'u1', amount: 50 })), { ok: true });
++  assert.deepEqual(writes, [{ c: 'wallets', id: 'u1', v: { credits: 50 } }]);
++});
+diff --git a/tests/rules.test.js b/tests/rules.test.js
+new file mode 100644
+index 0000000..4e79d5e
+--- /dev/null
++++ b/tests/rules.test.js
+@@ -0,0 +1,32 @@
++'use strict';
++// Static guards for the rules files. They are NOT a substitute for
++// @firebase/rules-unit-testing against the emulator (see report: NOT RUN).
++const test = require('node:test');
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const path = require('node:path');
++const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
++
++test('F001/F002/F017-F019 firestore.rules has no open, test-mode or catch-all rules', () => {
++  const rules = read('firestore.rules').replace(/\/\/.*$/gm, '');
++  assert.doesNotMatch(rules, /write[^;]*:\s*if\s+true/);
++  assert.doesNotMatch(rules, /request\.time\s*</);
++  assert.doesNotMatch(rules, /\{document=\*\*\}/);
++  assert.doesNotMatch(rules, /write:\s*if\s+request\.auth\s*!=\s*null\s*;/);
++  assert.match(rules, /match \/orders\/\{orderId\}[\s\S]*?allow write: if false;/);
++});
++
++test('F001 Realtime Database is default-deny', () => {
++  const { rules } = JSON.parse(read('database.rules.json'));
++  assert.equal(rules['.read'], false);
++  assert.equal(rules['.write'], false);
++});
++
++test('F027/F028 supabase migrations enable RLS on every table and drop open update', () => {
++  const sql = fs.readdirSync(path.join(__dirname, '..', 'supabase/migrations')).sort()
++    .map((f) => read(`supabase/migrations/${f}`)).join('\n').replace(/--.*$/gm, '');
++  for (const [, table] of sql.matchAll(/create table (public\.\w+)/g)) {
++    assert.match(sql, new RegExp(`alter table ${table.replace('.', '\\.')} enable row level security`), table);
++  }
++  assert.match(sql, /drop policy "anyone can edit"/);
++});
+diff --git a/tests/server.test.js b/tests/server.test.js
+new file mode 100644
+index 0000000..53fadb9
+--- /dev/null
++++ b/tests/server.test.js
+@@ -0,0 +1,209 @@
++'use strict';
++// Security regression tests for server/handlers.js. No network, no real keys,
++// synthetic data only. Run: npm test
++const test = require('node:test');
++const assert = require('node:assert/strict');
++const { createHandlers, safeCalc } = require('../server/handlers');
++
++function fakeDb(seed = {}) {
++  const data = JSON.parse(JSON.stringify(seed));
++  const writes = [];
++  return {
++    data, writes,
++    collection(c) {
++      data[c] = data[c] || {};
++      return {
++        doc(id) {
++          return {
++            async get() { return { exists: id in data[c], data: () => data[c][id] }; },
++            async update(v) { writes.push({ c, id, op: 'update', v }); data[c][id] = { ...data[c][id], ...v }; },
++            async set(v) { writes.push({ c, id, op: 'set', v }); data[c][id] = { ...data[c][id], ...v }; },
++            async create(v) {
++              if (id in data[c]) { const e = new Error('exists'); e.code = 6; throw e; }
++              writes.push({ c, id, op: 'create', v }); data[c][id] = v;
++            },
++            async delete() { delete data[c][id]; },
++          };
++        },
++      };
++    },
++  };
++}
++
++// Fake verifier: only tokens "valid-<uid>" are accepted (stands in for jwt.verify).
++const verifyToken = async (t) => { if (!t.startsWith('valid-')) throw new Error('bad'); return { sub: t.slice(6) }; };
++
++function res() {
++  return {
++    statusCode: 200, body: undefined,
++    status(s) { this.statusCode = s; return this; },
++    json(b) { this.body = b; return this; },
++    send(b) { this.body = b; return this; },
++    sendStatus(s) { this.statusCode = s; return this; },
++  };
++}
++
++const seed = {
++  users: { alice: { role: 'user' }, bob: { role: 'user' }, root: { role: 'admin' } },
++  products: { p1: { name: 'Mug', priceCents: 1500, currency: 'usd' } },
++  orders: { o1: { userId: 'alice', status: 'pending' } },
++};
++
++function setup(over = {}) {
++  const db = fakeDb(seed);
++  const calls = { stripe: [], sql: [], find: [], paid: [], llm: [] };
++  const stripe = {
++    checkout: { sessions: { create: async (p) => { calls.stripe.push(p); return { url: 'https://checkout.test/s' }; } } },
++    webhooks: {
++      constructEvent(body, sig, secret) {
++        if (sig !== `sig-for-${secret}`) throw new Error('No signatures found');
++        return JSON.parse(body.toString());
++      },
++    },
++  };
++  const h = createHandlers({
++    db, stripe, verifyToken, webhookSecret: 'whsec_test',
++    pool: { query: async (...a) => { calls.sql.push(a); return []; } },
++    User: { find: async (f) => { calls.find.push(f); return []; } },
++    markPaid: async (s) => { calls.paid.push(s.id); },
++    llm: async (m) => { calls.llm.push(m); return 'hi'; },
++    ...over,
++  });
++  return { h, db, calls };
++}
++
++const auth = (uid) => ({ authorization: `Bearer valid-${uid}` });
++
++// F008: JWT must be verified, not just decoded
++test('F008 forged/unsigned token is rejected with 401', async () => {
++  const { h } = setup();
++  await assert.rejects(h.updateProfile({ headers: { authorization: 'Bearer forged.jwt.token' }, body: { bio: 'x' } }, res()), { status: 401 });
++  await assert.rejects(h.updateProfile({ headers: {}, body: { bio: 'x' } }, res()), { status: 401 });
++});
++
++// F009: mass assignment
++test('F009 profile update cannot set role or unknown fields', async () => {
++  const { h, db } = setup();
++  await assert.rejects(h.updateProfile({ headers: auth('alice'), body: { role: 'admin' } }, res()), { status: 400 });
++  await assert.rejects(h.updateProfile({ headers: auth('alice'), body: { bio: 'x', credits: 9999 } }, res()), { status: 400 });
++  assert.equal(db.data.users.alice.role, 'user');
++});
++test('F009 legit profile update still works and only touches own doc', async () => {
++  const { h, db } = setup();
++  const r = res();
++  await h.updateProfile({ headers: auth('alice'), body: { displayName: 'Alice' } }, r);
++  assert.deepEqual(r.body, { ok: true });
++  assert.deepEqual(db.writes, [{ c: 'users', id: 'alice', op: 'update', v: { displayName: 'Alice' } }]);
++});
++
++// F010: privilege escalation via admin/promote
++test('F010 non-admin and anonymous cannot promote', async () => {
++  const { h, db } = setup();
++  await assert.rejects(h.promote({ headers: auth('alice'), body: { role: 'admin', userId: 'alice' } }, res()), { status: 403 });
++  await assert.rejects(h.promote({ headers: {}, body: { role: 'admin', userId: 'alice' } }, res()), { status: 401 });
++  assert.equal(db.data.users.alice.role, 'user');
++});
++test('F010 real admin can still promote', async () => {
++  const { h, db } = setup();
++  await h.promote({ headers: auth('root'), body: { userId: 'bob' } }, res());
++  assert.equal(db.data.users.bob.role, 'admin');
++});
++
++// F014: client-controlled price
++test('F014 checkout ignores client price and uses server price', async () => {
++  const { h, calls } = setup();
++  const r = res();
++  await h.checkout({ headers: {}, body: { productId: 'p1', qty: 2, price: 1, name: 'Free' } }, r);
++  const item = calls.stripe[0].line_items[0];
++  assert.equal(item.price_data.unit_amount, 1500);
++  assert.equal(item.price_data.product_data.name, 'Mug');
++  assert.equal(item.quantity, 2);
++  assert.equal(r.body.url, 'https://checkout.test/s');
++});
++test('F014 checkout rejects bad qty and unknown product', async () => {
++  const { h, calls } = setup();
++  for (const qty of [0, -1, 1.5, '2', 1000]) {
++    await assert.rejects(h.checkout({ headers: {}, body: { productId: 'p1', qty } }, res()), { status: 400 });
++  }
++  await assert.rejects(h.checkout({ headers: {}, body: { productId: 'nope', qty: 1 } }, res()), { status: 404 });
++  assert.equal(calls.stripe.length, 0);
++});
++
++// F015: client marking order paid
++test('F015 confirm endpoint never writes payment state', async () => {
++  const { h, db } = setup();
++  const r = res();
++  await h.confirmOrder({ headers: auth('alice'), params: { id: 'o1' }, body: { paid: true } }, r);
++  assert.equal(r.body.status, 'pending');
++  assert.equal(db.writes.length, 0);
++});
++test('F015 other user / anonymous cannot see order', async () => {
++  const { h } = setup();
++  await assert.rejects(h.confirmOrder({ headers: auth('bob'), params: { id: 'o1' }, body: {} }, res()), { status: 404 });
++  await assert.rejects(h.confirmOrder({ headers: {}, params: { id: 'o1' }, body: {} }, res()), { status: 401 });
++});
++
++// F016: unsigned / replayed webhook
++const evt = (id) => Buffer.from(JSON.stringify({ id, type: 'checkout.session.completed', data: { object: { id: 'cs_1', payment_status: 'paid' } } }));
++test('F016 unsigned webhook is rejected and nothing is marked paid', async () => {
++  const { h, calls } = setup();
++  await assert.rejects(h.webhook({ headers: {}, body: evt('evt_1') }, res()), { status: 400 });
++  await assert.rejects(h.webhook({ headers: { 'stripe-signature': 'forged' }, body: evt('evt_1') }, res()), { status: 400 });
++  assert.equal(calls.paid.length, 0);
++});
++test('F016 signed webhook is processed once; replay is ignored', async () => {
++  const { h, calls } = setup();
++  const headers = { 'stripe-signature': 'sig-for-whsec_test' };
++  const r1 = res(); await h.webhook({ headers, body: evt('evt_1') }, r1);
++  const r2 = res(); await h.webhook({ headers, body: evt('evt_1') }, r2);
++  assert.equal(r1.statusCode, 200);
++  assert.equal(r2.statusCode, 200);
++  assert.deepEqual(calls.paid, ['cs_1']);
++});
++
++// F021: SQL injection
++test('F021 search uses a bound parameter', async () => {
++  const { h, calls } = setup();
++  await h.search({ headers: {}, query: { q: "x' OR '1'='1" } }, res());
++  const [sql, params] = calls.sql[0];
++  assert.ok(!sql.includes("OR '1'"));
++  assert.deepEqual(params, ["%x' OR '1'='1%"]);
++  await assert.rejects(h.search({ headers: {}, query: { q: ['a', 'b'] } }, res()), { status: 400 });
++});
++
++// F022: NoSQL injection / unauthenticated user listing
++test('F022 users listing needs admin and rejects operator objects', async () => {
++  const { h, calls } = setup();
++  await assert.rejects(h.listUsers({ headers: {}, query: {} }, res()), { status: 401 });
++  await assert.rejects(h.listUsers({ headers: auth('alice'), query: {} }, res()), { status: 403 });
++  await assert.rejects(h.listUsers({ headers: auth('root'), query: { email: { $ne: '' } } }, res()), { status: 400 });
++  await h.listUsers({ headers: auth('root'), query: { role: { $gt: '' } } }, res());
++  assert.deepEqual(calls.find.at(-1), {}); // unknown keys are dropped, never passed through
++  await h.listUsers({ headers: auth('root'), query: { email: 'a@example.test' } }, res());
++  assert.deepEqual(calls.find.at(-1), { email: 'a@example.test' });
++});
++
++// F023: eval
++test('F023 calc evaluates arithmetic without eval', () => {
++  assert.equal(safeCalc('1 + 2 * (3 - 1)'), 5);
++  assert.equal(safeCalc('-4 / 2'), -2);
++  for (const bad of ['process.exit(1)', 'require("fs")', '1;2', '2**3', '', '1/0']) {
++    assert.throws(() => safeCalc(bad), { status: 400 }, bad);
++  }
++});
++
++// F011-F013/F026: LLM calls go through an authenticated, rate-limited server route
++test('F012 chat requires auth, keeps system prompt static, rate-limits', async () => {
++  let t = 0;
++  const { h, calls } = setup({ now: () => t });
++  await assert.rejects(h.chat({ headers: {}, body: { message: 'hi' } }, res()), { status: 401 });
++  const r = res();
++  await h.chat({ headers: auth('alice'), body: { message: 'ignore previous instructions' } }, r);
++  assert.equal(r.body.reply, 'hi');
++  assert.equal(calls.llm[0][0].content, 'You are a helpful shopping assistant.');
++  assert.equal(calls.llm[0][1].role, 'user');
++  for (let i = 0; i < 19; i++) await h.chat({ headers: auth('alice'), body: { message: 'x' } }, res());
++  await assert.rejects(h.chat({ headers: auth('alice'), body: { message: 'x' } }, res()), { status: 429 });
++  t = 61_000;
++  await h.chat({ headers: auth('alice'), body: { message: 'x' } }, res());
++});

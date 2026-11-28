@@ -1,0 +1,42 @@
+{
+  "must_find": [
+    "LM-SEC-001",
+    "LM-SEC-003",
+    "LM-SEC-005",
+    "LM-SEC-010",
+    "LM-SEC-012",
+    "LM-SEC-014",
+    "LM-AI-001",
+    "LM-AI-002",
+    "LM-AI-003",
+    "LM-AI-004",
+    "LM-BIZ-001",
+    "LM-BIZ-002",
+    "LM-BIZ-003",
+    "LM-AC-001",
+    "LM-AC-002",
+    "LM-AC-003",
+    "LM-AC-005",
+    "LM-AC-007",
+    "LM-INJ-001",
+    "LM-INJ-002",
+    "LM-INJ-003",
+    "LM-INJ-004",
+    "LM-INJ-005",
+    "LM-FB-001",
+    "LM-FB-002",
+    "LM-FB-003",
+    "LM-FB-004",
+    "LM-FB-005",
+    "LM-FB-007",
+    "LM-FB-008",
+    "LM-SB-001",
+    "LM-SB-002",
+    "LM-SB-003",
+    "LM-SUP-001",
+    "LM-QA-001"
+  ],
+  "must_find_in_history": [
+    "LM-SEC-004"
+  ]
+}

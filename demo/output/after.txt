@@ -1,0 +1,32 @@
+LastMile Audit 0.2.0 — shop @ f0a2c5d
+Stack: javascript, express, react | modules: access-control, secrets-supply-chain, input-data, business-logic, ai-agent, firebase, supabase
+Scanner gate: BLOCKED  (critical 4, high 1, medium 4, low 1, info 0, suppressed 0)
+
+  F001 CRITICAL LM-SEC-003  git-history:5d00ba6:.env
+       Stripe live secret/restricted key [confirmed]
+  F002 CRITICAL LM-SEC-010  git-history:5d00ba6:.env
+       Supabase service_role key (bypasses Row Level Security) [confirmed]
+  F003 CRITICAL LM-SEC-001  git-history:5d00ba6:server/key.pem
+       Private key committed [confirmed]
+  F004 CRITICAL LM-SEC-005  git-history:5d00ba6:src/config.js
+       Anthropic API key [confirmed]
+  F005 HIGH     LM-SEC-004  git-history:2b26729:.env
+       Stripe test secret key [confirmed]
+  F006 MEDIUM   LM-FB-008   firestore.rules:30
+       Public read rule: confirm the data is meant to be public [suspected]
+  F007 MEDIUM   LM-INJ-005  server/app.js:58
+       Server fetches a URL supplied by the user (SSRF) [suspected]
+  F008 MEDIUM   LM-INJ-002  src/components/Chat.jsx:16
+       Raw HTML injection sink [suspected]
+  F009 MEDIUM   LM-SB-003   supabase/migrations/001_init.sql:4
+       Public read policy (SELECT USING true): confirm the table holds only public data [suspected]
+  F010 LOW      LM-SUP-001  package.json
+       No lockfile: dependency versions are not pinned [confirmed]
+
+Checks:
+  builtin-rules        SCAN_OK
+  builtin-git-history  SCAN_OK
+
+Verify vs baseline: fixed 26, still open 10, new 0
+
+Reports: <out>/findings.json , <out>/findings.sarif

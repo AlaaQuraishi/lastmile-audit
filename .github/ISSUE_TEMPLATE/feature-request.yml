@@ -1,0 +1,14 @@
+name: Feature request
+description: Suggest a new rule, stack, module or workflow
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: "What problem would this solve?" }
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes: { label: "Proposed behaviour (include a synthetic example if it is a rule)" }
+  - type: dropdown
+    id: area
+    attributes: { label: Area, options: [New rule, Stack support, Skill / agent behaviour, Installer, Reporting, Other] }

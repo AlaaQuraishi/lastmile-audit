@@ -1,0 +1,10 @@
+{
+  "name": "lastmile-audit",
+  "version": "0.2.0",
+  "description": "Security before you ship. The final pre-release security gate for AI-built apps: scan, prove, fix and verify.",
+  "author": { "name": "Alaa Quraishi", "url": "https://github.com/AlaaQuraishi" },
+  "homepage": "https://github.com/AlaaQuraishi/lastmile-audit",
+  "repository": "https://github.com/AlaaQuraishi/lastmile-audit",
+  "license": "MIT",
+  "keywords": ["security", "audit", "pre-release", "firebase", "supabase", "stripe", "ai", "vibe-coding"]
+}

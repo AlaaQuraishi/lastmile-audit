@@ -1,0 +1,88 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests (${{ matrix.os }}, py${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with: { python-version: "${{ matrix.python }}" }
+      - run: git config --global user.email ci@example.invalid && git config --global user.name ci
+      - run: python -m unittest discover -s tests -v
+      - name: Before/after demo (applies the agent's fix patch, runs its tests)
+        if: matrix.os == 'ubuntu-latest'
+        run: python demo/run_demo.py && git diff --exit-code -- demo/output
+      - name: Rule catalog is in sync
+        run: python tools/gen_catalog.py && git diff --exit-code -- skills/lastmile-audit/references/rule-catalog.md
+
+  install-unix:
+    name: installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - name: install.sh (local checkout, all agents) into a throwaway HOME
+        run: |
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          bash install.sh --agent all
+          test -f "$HOME/.claude/skills/lastmile-audit/SKILL.md"
+          test -f "$HOME/.agents/skills/lastmile-audit/scripts/lastmile.py"
+          python3 "$HOME/.claude/skills/lastmile-audit/scripts/lastmile.py" --version
+
+  install-windows:
+    name: installer (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - name: install.ps1 (local checkout, all agents) on an ephemeral runner
+        shell: pwsh
+        run: |
+          ./install.ps1 -Agent all
+          if (-not (Test-Path (Join-Path $HOME '.claude/skills/lastmile-audit/SKILL.md'))) { throw 'claude install missing' }
+          if (-not (Test-Path (Join-Path $HOME '.agents/skills/lastmile-audit/scripts/lastmile.py'))) { throw 'codex install missing' }
+          python (Join-Path $HOME '.claude/skills/lastmile-audit/scripts/lastmile.py') --version
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - name: JSON manifests parse and versions agree
+        run: |
+          python3 - <<'PY'
+          import json, re
+          p = json.load(open('.claude-plugin/plugin.json')); m = json.load(open('.claude-plugin/marketplace.json'))
+          code = re.search(r'VERSION = "([^"]+)"', open('skills/lastmile-audit/scripts/lastmile.py').read()).group(1)
+          skill = re.search(r'version: "([^"]+)"', open('skills/lastmile-audit/SKILL.md').read()).group(1)
+          versions = {p['version'], m['plugins'][0]['version'], code, skill}
+          assert len(versions) == 1, versions
+          print('version', versions.pop())
+          PY
+
+  self-audit:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: ./
+        with: { fail-on: low, upload-sarif: "${{ github.event_name != 'pull_request' }}" }

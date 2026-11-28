@@ -1,0 +1,36 @@
+name: LastMile Audit
+author: Alaa Quraishi
+description: "Security before you ship. Pre-release security scan for AI-built apps: secrets (incl. git history), access control, payments, Firebase/Supabase rules, injection, AI."
+branding: { icon: shield, color: green }
+inputs:
+  path: { description: Project directory, default: "." }
+  fail-on: { description: "critical | high | medium | low | none", default: high }
+  allow-network: { description: "Run semgrep / osv-scanner / npm audit if installed (sends metadata to their services)", default: "false" }
+  upload-sarif: { description: Upload results to GitHub code scanning (needs security-events write), default: "true" }
+outputs:
+  gate: { description: "BLOCKED | REVIEW | NO_AUTOMATED_BLOCKERS", value: "${{ steps.scan.outputs.gate }}" }
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      with: { python-version: "3.12" }
+    - id: scan
+      shell: bash
+      env:
+        LM_PATH: ${{ inputs.path }}
+        LM_FAIL_ON: ${{ inputs.fail-on }}
+        LM_NET: ${{ inputs.allow-network }}
+        LM_OUT: ${{ runner.temp }}/lastmile
+      run: |
+        set +e
+        extra=(); [ "$LM_NET" = "true" ] && extra+=(--allow-network)
+        python3 "$GITHUB_ACTION_PATH/skills/lastmile-audit/scripts/lastmile.py" scan "$LM_PATH" --out "$LM_OUT" --fail-on "$LM_FAIL_ON" "${extra[@]}"
+        code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        python3 -c "import json,sys;print('gate='+json.load(open(sys.argv[1]))['scanner_gate'])" "$LM_OUT/findings.json" >> "$GITHUB_OUTPUT" || true
+    - if: inputs.upload-sarif == 'true'
+      uses: github/codeql-action/upload-sarif@51f77329afa6477de8c49fc9c7046c15b9a4e79d # v3.29.5
+      with: { sarif_file: "${{ runner.temp }}/lastmile/findings.sarif", category: lastmile }
+      continue-on-error: true
+    - shell: bash
+      run: exit ${{ steps.scan.outputs.code }}
