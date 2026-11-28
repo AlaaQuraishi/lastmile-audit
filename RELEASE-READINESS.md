@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Repository | https://github.com/AlaaQuraishi/lastmile-audit (**not yet published**) |
-| Version / tag | 0.2.0 / `v0.2.0` (local tag only) |
+| Repository | https://github.com/AlaaQuraishi/lastmile-audit |
+| Version / tag | 0.2.0 / `v0.2.0` (created by the owner-triggered `release` workflow) |
 | License | MIT, © 2026 Alaa Quraishi |
 | Prepared | 2026-11-28, for independent engineering review before publication |
 | Recommendation | **Ready for review → Public Beta**, after the owner actions in §6. Not ready for a "stable" label until the NOT RUN items in §4 are closed. |
@@ -35,6 +35,25 @@ Legend: ✅ PASS (executed and passed) · ❌ FAIL · ⏸ NOT RUN (with reason) 
 
 ## 2. Executed tests
 
+### 2.0 GitHub Actions on real runners (executed)
+
+Run [46155090406](https://github.com/AlaaQuraishi/lastmile-audit/actions/runs/46155090406): **11/11 jobs succeeded.**
+
+| Job | Result |
+|---|---|
+| tests: ubuntu-latest (26.04) / py3.13: 27 tests, demo (26 fixed, 0 new, agent tests 21/21), catalog in sync | ✅ |
+| tests: ubuntu-24.04 / py3.9 | ✅ |
+| tests: windows-latest / py3.9, py3.13 | ✅ ✅ |
+| tests: macos-latest / py3.9, py3.13 | ✅ ✅ |
+| installer: `install.ps1` on windows-latest (writes `.claude` and `.agents` skill dirs, scanner `--version` = 0.2.0) | ✅ |
+| installer: `install.sh` on ubuntu-latest and macos-latest | ✅ ✅ |
+| manifests: versions agree | ✅ |
+| self-audit through the repo's own GitHub Action (`uses: ./`) | ✅ |
+
+Two earlier runs failed, and both were fixed without skipping any test:
+1. The demo output embedded environment-dependent commit IDs, and Node's default reporter differs on runners. Fixed by normalizing the IDs and requesting `--test-reporter=tap`.
+2. `ubuntu-latest` is now Ubuntu 26.04 and has no Python 3.9 build. The 3.9 Linux job runs on `ubuntu-24.04` instead, and 3.9 is still tested on all three OSes.
+
 ### 2.1 Unit and integration tests (`python3 -m unittest discover -s tests`)
 
 | Python | Result |
@@ -42,7 +61,7 @@ Legend: ✅ PASS (executed and passed) · ❌ FAIL · ⏸ NOT RUN (with reason) 
 | 3.13.18 | ✅ 27 tests OK |
 | 3.12 | ✅ 27 tests OK |
 | 3.11 | ✅ 27 tests OK |
-| 3.9 | 📄 syntax check only (`ast.parse(feature_version=(3,9))` on all .py); interpreter not available here. CI covers it |
+| 3.9 | ✅ on GitHub Actions (Linux 24.04, Windows, macOS); see §2.0 |
 
 What the suite covers:
 - **Benchmark recall:** `fixtures/vuln-shop` has 36 planted issues, and 36/36 are found (100%), including a secret that exists only in git history.
@@ -102,15 +121,12 @@ What the suite covers:
 
 | Item | Why not | Risk | How to close |
 |---|---|---|---|
-| GitHub Actions on real runners (Windows, macOS, Linux) | Repo not published | Medium: Windows paths/encoding and macOS Python 3.9 availability are the likeliest failures | Push to a private repo first and watch `ci` |
-| `install.ps1` | No PowerShell in this Linux environment | Medium | CI job `install-windows`, plus a manual run on the owner's Windows PC |
 | `install.sh` / `install.ps1` **download path** (`curl \| bash`, `irm \| iex`) | Repo not public (HTTP 403) | Medium | Run both one-liners after publishing; pin `--ref v0.2.0` |
 | `npx skills add AlaaQuraishi/lastmile-audit` | Running a downloaded npm package was blocked by this environment's policy | Low–medium: the layout matches the documented discovery (`skills/<name>/SKILL.md`) | Run `npx skills add AlaaQuraishi/lastmile-audit --list` after publishing |
 | Claude Code marketplace **from GitHub** | Repo not published (the local-path marketplace passed) | Low | `/plugin marketplace add AlaaQuraishi/lastmile-audit` after publishing |
 | **Codex end-to-end** | Codex CLI not installed/authenticated here; docs site unreachable | Medium: `${CLAUDE_SKILL_DIR}` is not substituted by Codex, and the skill relies on the agent resolving the path (instructions say so) | Install with `--agent codex` and run one audit in Codex |
 | Cursor, Gemini CLI and other `npx skills` targets | Not available | Low | Community feedback |
 | Gitleaks, Semgrep, OSV-Scanner, `npm audit` integration | Binary download was blocked here | Medium: exit-code mapping and report paths are unit-tested only for the "not installed" and "network not authorized" paths; Semgrep output sanitization is untested on real output | Install the tools locally and run `scan --allow-network` on `fixtures/vuln-shop` |
-| Python 3.9 execution | Not installed | Low (syntax verified) | CI |
 | `actionlint` on workflows | Not available | Low | Run `actionlint` locally or rely on the first CI run |
 | Field trials on the owner's real projects (مدرستي, حقيبة المؤمن, نجاة المؤمن) | Projects not available in this environment | **High for product confidence**: real multi-tenant Firebase apps are the main target | Run audit mode on each before tagging |
 | Agent Skills open spec (agentskills.io) | Site unreachable | Low: Claude Code docs and the Codex source validators agree with our frontmatter | Re-check after publishing |
